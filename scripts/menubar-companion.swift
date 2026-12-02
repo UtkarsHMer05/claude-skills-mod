@@ -78,4 +78,36 @@ if isRunning(follow) {
     stopBar()
 }
 
+/// Leave the usage item on when the companion stops (launchctl bootout, an
+/// uninstall, a logout), so a hidden item never stays hidden with nothing left
+/// to show it again.
+func showOnExit() {
+    if isRunning(swiftBarID) {
+        setVisible(true, force: true)
+    } else {
+        // SwiftBar is closed: drop the plugin from its disabled list directly,
+        // so it shows the next time SwiftBar opens.
+        let domain = swiftBarID as CFString
+        let key = "DisabledPlugins" as CFString
+        if let list = CFPreferencesCopyAppValue(key, domain) as? [String] {
+            let kept = list.filter { !($0 as NSString).lastPathComponent.hasPrefix("usage-card.") }
+            CFPreferencesSetAppValue(key, kept as CFArray, domain)
+            CFPreferencesAppSynchronize(domain)
+        }
+    }
+}
+
+var signalSources: [DispatchSourceSignal] = []
+for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    source.setEventHandler {
+        showOnExit()
+        // Let the URL reach SwiftBar before the process ends.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
+    }
+    source.resume()
+    signalSources.append(source)
+}
+
 RunLoop.main.run()
